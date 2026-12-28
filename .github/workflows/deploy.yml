@@ -1,35 +1,47 @@
-name: Deploy to GitHub Pages
-
+name: Test and deploy Angular
 on:
+  pull_request:
+    branches: [main]
   push:
-    branches: [main, master]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-deploy:
+  validate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build (base-href = /<repo-name>/)
-        run: npx ng build --base-href "/${{ github.event.repository.name }}/"
-
-      - name: SPA fallback (404.html)
+      - run: npm ci
+      - run: npm test
+      - run: npm run build -- --base-href "/${{ github.event.repository.name }}/"
+      - name: SPA fallback
         run: cp dist/inhand-test/browser/index.html dist/inhand-test/browser/404.html
-
-      - name: Publish to gh-pages branch
-        uses: peaceiris/actions-gh-pages@v4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: angular-build
+          path: dist/inhand-test/browser
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: github-pages-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: angular-build
+          path: dist/inhand-test/browser
+      - uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: dist/inhand-test/browser

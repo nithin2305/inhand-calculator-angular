@@ -1,0 +1,114 @@
+<div class="app" [class.dark]="dark()">
+  <header class="top">
+    <div class="brand"><span class="logo">K</span><div><h1>PNG Salary &amp; Tax Calculator</h1><small>2027 · Papua New Guinea</small></div></div>
+    <button class="quiet" type="button" (click)="toggleTheme()" [attr.aria-pressed]="dark()">{{dark() ? 'Light mode' : 'Dark mode'}}</button>
+  </header>
+  <main>
+    <nav class="tabs" aria-label="Calculator mode">
+      <button *ngFor="let m of modes" type="button" [class.selected]="mode() === m.key" [attr.aria-pressed]="mode() === m.key" (click)="mode.set(m.key)">{{m.label}}</button>
+    </nav>
+    <div class="layout">
+      <section class="panel inputs">
+        <div class="section-head"><h2>{{mode() === 'reverse' ? 'Desired take-home' : 'Salary details'}}</h2><button class="quiet" (click)="reset()">Reset</button></div>
+        <ng-container *ngIf="mode() !== 'reverse'; else reverseInput">
+          <label for="amount">Gross {{mode() === 'compare' ? 'current ' : ''}}salary / package</label>
+          <div class="pair salary-input">
+            <input id="amount" type="number" min="0" max="1000000000000" [ngModel]="settings().amount" (ngModelChange)="numeric('amount',$event)" inputmode="decimal">
+            <select aria-label="Input currency" [ngModel]="inputCurrency()" (ngModelChange)="changeCurrency($event)"><option *ngFor="let c of currencies" [value]="c">{{c}}</option></select>
+          </div>
+          <div class="segments" aria-label="Salary period">
+            <button *ngFor="let p of ['annual','monthly','fortnightly']" (click)="patch('period',$any(p))" [class.selected]="settings().period === p" [attr.aria-pressed]="settings().period === p">{{p | titlecase}}</button>
+          </div>
+          <div class="fx" *ngIf="inputCurrency() !== 'PGK'">
+            <label for="fx">PGK per {{inputCurrency()}}</label>
+            <div class="pair"><input id="fx" type="number" min="0.000001" step="0.000001" [ngModel]="manualRate() ?? inputRate()" (ngModelChange)="manualRate.set($event)"><button class="quiet" (click)="manualRate.set(null); fx.refresh()">Refresh</button></div>
+            <small>{{manualRate() !== null ? 'Manual rate' : fx.status()}} · {{fx.updated()}}</small>
+          </div>
+        </ng-container>
+        <ng-template #reverseInput><label for="target">Desired average monthly net (PGK)</label><input id="target" type="number" min="0" [ngModel]="target()" (ngModelChange)="target.set($event)" placeholder="e.g. 20000"></ng-template>
+        <label for="residency">Tax residency</label>
+        <select id="residency" [ngModel]="settings().residency" (ngModelChange)="patch('residency',$event)"><option value="resident">Resident</option><option value="nonResident">Non-resident</option></select>
+        <label class="check"><input type="checkbox" [ngModel]="settings().declaration" (ngModelChange)="patch('declaration',$event)"> Employment declaration submitted</label>
+        <small *ngIf="!settings().declaration">42% withholding applies with no declaration.</small>
+        <label for="dep">Eligible dependants</label>
+        <select id="dep" [disabled]="settings().residency !== 'resident' || !settings().declaration" [ngModel]="settings().dependants" (ngModelChange)="patch('dependants',+$event)"><option *ngFor="let d of [0,1,2,3]" [value]="d">{{d}}</option></select>
+        <div class="section-head subhead"><h3>Superannuation</h3><div><button class="quiet compact" (click)="citizen()">PNG citizen</button><button class="quiet compact" (click)="expatriate()">Expat</button></div></div>
+        <div class="two"><div><label for="emp">Employee (%)</label><input id="emp" type="number" min="0" max="100" step=".1" [ngModel]="settings().employeeSuper" (ngModelChange)="numeric('employeeSuper',$event)"></div><div><label for="er">Employer (%)</label><input id="er" type="number" min="0" max="100" step=".1" [ngModel]="settings().employerSuper" (ngModelChange)="numeric('employerSuper',$event)"></div></div>
+        <small>Employee super reduces net salary; employer super is not cash in hand. Presets: eligible PNG employees 6% / 8.4%; expat contributions voluntary.</small>
+        <label class="check"><input type="checkbox" [ngModel]="settings().packageIncludesEmployer" (ngModelChange)="patch('packageIncludesEmployer',$event)"> Entered salary includes employer super</label>
+        <button class="outline full" (click)="advanced.set(!advanced())" [attr.aria-expanded]="advanced()">{{advanced()?'Hide':'Show'}} advanced options</button>
+        <div class="advanced" *ngIf="advanced()">
+          <label for="basis">Calculation basis</label>
+          <select id="basis" [ngModel]="settings().basis" (ngModelChange)="patch('basis',$event)"><option value="fortnightly">Regular fortnightly payroll (IRC bands)</option><option value="annual">Annual tax estimate</option></select>
+          <label for="taxable">Annual taxable cash bonus / allowances (PGK)</label><input id="taxable" type="number" min="0" [ngModel]="settings().taxableCash" (ngModelChange)="numeric('taxableCash',$event)">
+          <label for="benefits">Annual taxable non-cash benefit value (PGK)</label><input id="benefits" type="number" min="0" [ngModel]="settings().taxableNonCash" (ngModelChange)="numeric('taxableNonCash',$event)">
+          <label for="exempt">Annual confirmed tax-exempt cash (PGK)</label><input id="exempt" type="number" min="0" [ngModel]="settings().exemptCash" (ngModelChange)="numeric('exemptCash',$event)">
+          <label for="ded">Other annual after-tax deductions (PGK)</label><input id="ded" type="number" min="0" [ngModel]="settings().deductions" (ngModelChange)="numeric('deductions',$event)">
+          <small>Enter taxable values confirmed by payroll for housing, airfare, fuel, vehicle or other benefits. Irregular bonuses are averaged for estimates; actual withholding can differ.</small>
+        </div>
+        <ng-container *ngIf="mode() === 'compare'">
+          <h3>New offer</h3><label for="offer">Gross amount (same period and currency)</label><input id="offer" type="number" min="0" [ngModel]="compareAmount()" (ngModelChange)="compareAmount.set($event)" placeholder="e.g. 230000">
+          <div class="two"><div><label for="offerEmp">Employee super (%)</label><input id="offerEmp" type="number" min="0" max="100" [ngModel]="compareEmployee()" (ngModelChange)="compareEmployee.set($event ?? 0)"></div><div><label for="offerEr">Employer super (%)</label><input id="offerEr" type="number" min="0" max="100" [ngModel]="compareEmployer()" (ngModelChange)="compareEmployer.set($event ?? 0)"></div></div>
+          <label for="offerCash">Annual taxable cash (PGK)</label><input id="offerCash" type="number" min="0" [ngModel]="compareTaxableCash()" (ngModelChange)="compareTaxableCash.set($event ?? 0)">
+          <label for="offerBenefits">Annual taxable non-cash benefits (PGK)</label><input id="offerBenefits" type="number" min="0" [ngModel]="compareTaxableNonCash()" (ngModelChange)="compareTaxableNonCash.set($event ?? 0)">
+          <label for="offerExempt">Annual confirmed exempt cash (PGK)</label><input id="offerExempt" type="number" min="0" [ngModel]="compareExempt()" (ngModelChange)="compareExempt.set($event ?? 0)">
+          <small>Other settings, including package treatment, are shared with the current offer.</small>
+        </ng-container>
+        <ng-container *ngIf="mode() === 'savings'">
+          <h3>Monthly spending &amp; remittance (PGK)</h3>
+          <label for="expenses">Living expenses</label><input id="expenses" type="number" min="0" [ngModel]="expenses()" (ngModelChange)="expenses.set($event ?? 0)">
+          <label for="remit">Remittance amount including fee</label><input id="remit" type="number" min="0" [ngModel]="remittance()" (ngModelChange)="remittance.set($event ?? 0)">
+          <div class="two"><div><label for="fee">Transfer fee (PGK)</label><input id="fee" type="number" min="0" [ngModel]="remittanceFee()" (ngModelChange)="remittanceFee.set($event ?? 0)"></div><div><label for="markup">FX markup (%)</label><input id="markup" type="number" min="0" max="100" [ngModel]="fxMarkup()" (ngModelChange)="fxMarkup.set($event ?? 0)"></div></div>
+          <label for="remitcur">Recipient currency</label><select id="remitcur" [ngModel]="remittanceCurrency()" (ngModelChange)="remittanceCurrency.set($event)"><option *ngFor="let c of currencies" [value]="c">{{c}}</option></select>
+        </ng-container>
+      </section>
+      <section class="panel results" aria-live="polite">
+        <div class="section-head"><h2>Estimated results</h2><select aria-label="Result currency" [ngModel]="displayCurrency()" (ngModelChange)="displayCurrency.set($event)"><option *ngFor="let c of currencies" [value]="c" [disabled]="!fx.rates()[c]">{{c}}</option></select></div>
+        <ng-container *ngIf="mode() === 'reverse'; else salaryResults">
+          <div class="hero"><small>Required annual gross {{settings().packageIncludesEmployer ? 'package' : 'salary'}}</small><strong>{{required() === null ? 'Enter a target' : money(required()!,'PGK')}}</strong><span *ngIf="required() !== null">Monthly gross: {{money(required()!/12,'PGK')}}</span></div>
+          <small>Uses current tax, super and benefit assumptions. Excludes any unspecified deductions.</small>
+        </ng-container>
+        <ng-template #salaryResults>
+          <ng-container *ngIf="result() as r; else invalid">
+            <div class="hero"><small>Average monthly take-home</small><strong>{{money(r.monthlyNet)}}</strong><span>Fortnightly {{money(r.fortnightlyNet)}} · Annual {{money(r.annualNet)}}</span></div>
+            <div class="metrics"><div><small>Effective tax</small><strong>{{r.effectiveRate | number:'1.2-2'}}%</strong></div><div><small>Total annual package</small><strong>{{money(r.totalPackage)}}</strong></div></div>
+            <div class="breakdown" *ngIf="r.grossCash + settings().exemptCash > 0 && r.annualNet >= 0" aria-label="Cash salary split">
+              <div class="bar"><span class="net" [style.flex]="r.annualNet"></span><span class="tax" [style.flex]="r.annualTax"></span><span class="super" [style.flex]="r.employeeContribution"></span><span class="other" [style.flex]="settings().deductions"></span></div>
+              <div class="legend"><span><i class="net"></i> Net</span><span><i class="tax"></i> Tax</span><span><i class="super"></i> Employee super</span><span><i class="other"></i> Other</span></div>
+            </div>
+            <ng-container *ngIf="mode() === 'compare' && comparison() as c">
+              <h3>Offer comparison</h3><div class="metrics"><div><small>New monthly net</small><strong>{{money(c.monthlyNet)}}</strong></div><div><small>Monthly net difference</small><strong>{{money(c.monthlyNet-r.monthlyNet)}}</strong></div><div><small>Gross base change</small><strong>{{r.baseSalary ? ((c.baseSalary-r.baseSalary)/r.baseSalary*100 | number:'1.1-1') + '%' : 'N/A'}}</strong></div><div><small>Annual package difference</small><strong>{{money(c.totalPackage-r.totalPackage)}}</strong></div></div>
+            </ng-container>
+            <ng-container *ngIf="mode() === 'savings'">
+              <h3>Monthly budget</h3><div class="metrics"><div><small>Cash left in PNG</small><strong>{{money(r.monthlyNet-expenses()-remittance(),'PGK')}}</strong></div><div><small>Estimated recipient amount</small><strong>{{remitted()}}</strong></div></div>
+            </ng-container>
+            <h3>Salary breakdown</h3>
+            <div class="table-wrap"><table><thead><tr><th>Component</th><th>Annual</th><th>Monthly</th></tr></thead><tbody>
+              <tr><td>Base salary</td><td>{{money(r.baseSalary)}}</td><td>{{money(r.baseSalary/12)}}</td></tr>
+              <tr><td>Taxable income</td><td>{{money(r.taxableIncome)}}</td><td>{{money(r.taxableIncome/12)}}</td></tr>
+              <tr><td>Income tax</td><td>{{money(r.annualTax)}}</td><td>{{money(r.annualTax/12)}}</td></tr>
+              <tr *ngIf="r.credit"><td>Dependant credit included</td><td>{{money(r.credit)}}</td><td>{{money(r.credit/12)}}</td></tr>
+              <tr><td>Employee super</td><td>{{money(r.employeeContribution)}}</td><td>{{money(r.employeeContribution/12)}}</td></tr>
+              <tr><td>Employer super</td><td>{{money(r.employerContribution)}}</td><td>{{money(r.employerContribution/12)}}</td></tr>
+              <tr *ngIf="settings().deductions"><td>Other deductions</td><td>{{money(settings().deductions)}}</td><td>{{money(settings().deductions/12)}}</td></tr>
+              <tr class="total"><td>Net salary</td><td>{{money(r.annualNet)}}</td><td>{{money(r.monthlyNet)}}</td></tr>
+            </tbody></table></div>
+            <button class="outline full" (click)="showSlabs.set(!showSlabs())" [attr.aria-expanded]="showSlabs()">{{showSlabs()?'Hide':'Show'}} {{periodText().toLowerCase()}} tax breakdown</button>
+            <div *ngIf="showSlabs()" class="table-wrap"><table><thead><tr><th>{{periodText()}} band (PGK)</th><th>Rate</th><th>Tax (PGK)</th></tr></thead><tbody><tr *ngFor="let s of r.slabs"><td>{{s.from | number:'1.0-0'}} – {{s.to === InfinityValue ? 'Above' : (s.to | number:'1.0-0')}}</td><td>{{s.rate | percent}}</td><td>{{amount(s.tax)}}</td></tr></tbody></table></div>
+            <div class="actions"><button class="primary" (click)="exportCsv(r)">Export CSV</button><button class="outline" (click)="print()">Print / PDF</button><button class="outline" (click)="save()">Save locally</button><button class="outline" (click)="share()">Copy share link</button></div>
+          </ng-container>
+          <ng-template #invalid><p class="error">Check the salary, percentages and FX rate. All amounts must be valid non-negative numbers.</p></ng-template>
+        </ng-template>
+        <p class="notice" role="status" *ngIf="notice()">{{notice()}}</p>
+        <small class="privacy">Calculations run on your device. Saving and sharing are explicit; shared links contain entered salary details.</small>
+        <div class="section-head subhead"><h3>Exchange rates</h3><button class="quiet" (click)="fx.refresh()">Refresh</button></div>
+        <small>{{fx.status()}} {{fx.updated()}}. Reference rates from <a href="https://www.exchangerate-api.com/" target="_blank" rel="noopener">ExchangeRate-API</a>; bank rates may differ.</small>
+      </section>
+    </div>
+    <div class="extras">
+      <section class="panel"><h2>2027 payday calendar</h2><label for="payday">Any known fortnightly payday</label><input id="payday" type="date" [ngModel]="payday()" (ngModelChange)="payday.set($event)"><div class="calendar" *ngIf="payMonths().length"><div *ngFor="let m of payMonths()" [class.highlight]="m.count === 3"><small>{{m.month}}</small><strong>{{m.count}} pays</strong></div></div><small>Biweekly schedule only. Actual paydates and annual payroll count depend on your employer.</small></section>
+      <section class="panel"><h2>Saved scenarios</h2><p *ngIf="!saved().length">Save a calculation to revisit on this device.</p><div class="saved" *ngFor="let s of saved(); index as i"><span>{{s.currency}} {{s.settings.amount | number}} / {{s.settings.period}}</span><button class="quiet" (click)="restore(i)">Open</button><button class="quiet" (click)="remove(i)" [attr.aria-label]="'Remove scenario '+(i+1)">Remove</button></div></section>
+    </div>
+    <footer><h2>About PNG salary tax in 2027</h2><p>From 1 January 2027 the second marginal band is 25%. Regular salary uses the actual fortnightly thresholds; annual mode is an estimate for planning. Qualifying resident employees with a declaration may claim dependant credits. Super contributions are calculated on base salary.</p><a href="https://irc.gov.pg/news/public-notices/new-salary-and-wages-tax-rates-from-1-january-2027" target="_blank" rel="noopener">Official IRC 2027 tax notice</a> · <a href="https://nambawansuper.com.pg/what-is-super/employees-contribution" target="_blank" rel="noopener">Super contribution guidance</a><p>For planning only, not a payslip or tax advice. Verify irregular payments, taxable benefits, eligibility and actual withholding with payroll.</p></footer>
+  </main>
+</div>
